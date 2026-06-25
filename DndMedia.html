@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="DndMedia - Room-based voice calls and chat powered by WebRTC">
+  <title>DndMedia — Voice & Chat Rooms</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.5/peerjs.min.js"></script>
+  <style>
+    *, *::before, *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg-primary: #0a0a0f;
+      --bg-secondary: #12121a;
+      --bg-card: rgba(255, 255, 255, 0.03);
+      --bg-glass: rgba(255, 255, 255, 0.05);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-glow: rgba(124, 58, 237, 0.3);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #7c3aed;
+      --accent-light: #a78bfa;
+      --accent-glow: rgba(124, 58, 237, 0.4);
+      --success: #10b981;
+      --success-glow: rgba(16, 185, 129, 0.3);
+      --danger: #ef4444;
+      --danger-glow: rgba(239, 68, 68, 0.3);
+      --warning: #f59e0b;
+      --chat-incoming: rgba(124, 58, 237, 0.1);
+      --chat-outgoing: rgba(16, 185, 129, 0.1);
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Animated background */
+    body::before {
+      content: '';
+      position: fixed;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(ellipse at 20% 50%, rgba(124, 58, 237, 0.08) 0%, transparent 50%),
+                  radial-gradient(ellipse at 80% 20%, rgba(16, 185, 129, 0.05) 0%, transparent 50%),
+                  radial-gradient(ellipse at 50% 80%, rgba(59, 130, 246, 0.05) 0%, transparent 50%);
+      animation: bgShift 20s ease-in-out infinite alternate;
+      z-index: 0;
+    }
+
+    @keyframes bgShift {
+      0% { transform: translate(0, 0) rotate(0deg); }
+      100% { transform: translate(-5%, -5%) rotate(3deg); }
+    }
+
+    /* ── Layout ── */
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border-color);
+      background: rgba(10, 10, 15, 0.8);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .logo-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), #3b82f6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+
+    .logo h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, var(--text-primary), var(--accent-light));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .header-info {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .room-badge {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 20px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border-color);
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .room-badge.visible {
+      display: flex;
+    }
+
+    .room-badge .room-code {
+      color: var(--accent-light);
+      font-weight: 600;
+      font-family: 'Courier New', monospace;
+      letter-spacing: 1px;
+    }
+
+    .peer-id-badge {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    /* ── Join Screen ── */
+    .join-screen {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .join-card {
+      width: 100%;
+      max-width: 440px;
+      padding: 48px 40px;
+      border-radius: 24px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      backdrop-filter: blur(40px);
+      -webkit-backdrop-filter: blur(40px);
+      box-shadow: 0 25px 50px rgba(0, 0, 0, 0.4);
+      animation: cardIn 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(30px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .join-card h2 {
+      font-size: 1.6rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+      text-align: center;
+    }
+
+    .join-card .subtitle {
+      color: var(--text-muted);
+      text-align: center;
+      margin-bottom: 32px;
+      font-size: 0.9rem;
+    }
+
+    .form-group {
+      margin-bottom: 18px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .form-group input {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-primary);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.95rem;
+      transition: all 0.2s ease;
+      outline: none;
+    }
+
+    .form-group input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .form-group input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 12px;
+      margin-top: 24px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 13px 20px;
+      border: none;
+      border-radius: 12px;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn:active { transform: scale(0.97); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #6d28d9);
+      color: white;
+      box-shadow: 0 4px 15px var(--accent-glow);
+    }
+
+    .btn-primary:hover {
+      box-shadow: 0 6px 25px var(--accent-glow);
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      background: var(--bg-glass);
+      color: var(--text-primary);
+      border: 1px solid var(--border-color);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 20px 0;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
+    .divider::before, .divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border-color);
+    }
+
+    /* ── Room Screen ── */
+    .room-screen {
+      flex: 1;
+      display: none;
+      overflow: hidden;
+    }
+
+    .room-screen.active {
+      display: flex;
+    }
+
+    .room-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    /* ── Participants Panel ── */
+    .participants-area {
+      flex: 1;
+      padding: 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-content: flex-start;
+    }
+
+    .participant-tile {
+      width: 180px;
+      height: 180px;
+      border-radius: 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .participant-tile::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 20px;
+      border: 2px solid transparent;
+      transition: border-color 0.3s ease;
+    }
+
+    .participant-tile.speaking::before {
+      border-color: var(--success);
+      box-shadow: 0 0 20px var(--success-glow);
+    }
+
+    .participant-tile.muted .avatar {
+      opacity: 0.5;
+    }
+
+    .avatar {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), #3b82f6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: white;
+      transition: opacity 0.3s ease;
+    }
+
+    .participant-tile .name {
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      max-width: 140px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .participant-tile .status-icon {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      font-size: 1rem;
+    }
+
+    .you-badge {
+      font-size: 0.65rem;
+      color: var(--accent-light);
+      font-weight: 500;
+      background: rgba(124, 58, 237, 0.15);
+      padding: 2px 8px;
+      border-radius: 8px;
+    }
+
+    /* ── Controls Bar ── */
+    .controls-bar {
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      border-top: 1px solid var(--border-color);
+      background: rgba(10, 10, 15, 0.6);
+      backdrop-filter: blur(20px);
+    }
+
+    .control-btn {
+      width: 52px;
+      height: 52px;
+      border-radius: 16px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-glass);
+      color: var(--text-primary);
+      font-size: 1.3rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .control-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      transform: translateY(-2px);
+    }
+
+    .control-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      box-shadow: 0 4px 15px var(--accent-glow);
+    }
+
+    .control-btn.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      box-shadow: 0 4px 15px var(--danger-glow);
+    }
+
+    .control-btn.danger:hover {
+      background: #dc2626;
+    }
+
+    /* ── Chat Sidebar ── */
+    .chat-sidebar {
+      width: 0;
+      border-left: 1px solid var(--border-color);
+      background: rgba(10, 10, 15, 0.7);
+      backdrop-filter: blur(20px);
+      display: flex;
+      flex-direction: column;
+      transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      overflow: hidden;
+    }
+
+    .chat-sidebar.open {
+      width: 380px;
+    }
+
+    .chat-header {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-width: 380px;
+    }
+
+    .chat-header h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+
+    .chat-close {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 1.2rem;
+      cursor: pointer;
+      padding: 4px;
+      transition: color 0.2s ease;
+    }
+
+    .chat-close:hover {
+      color: var(--text-primary);
+    }
+
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 380px;
+    }
+
+    .chat-messages::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .chat-messages::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 4px;
+    }
+
+    .chat-msg {
+      max-width: 85%;
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      animation: msgIn 0.3s ease;
+    }
+
+    @keyframes msgIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .chat-msg.incoming {
+      align-self: flex-start;
+      background: var(--chat-incoming);
+      border: 1px solid rgba(124, 58, 237, 0.15);
+      border-bottom-left-radius: 4px;
+    }
+
+    .chat-msg.outgoing {
+      align-self: flex-end;
+      background: var(--chat-outgoing);
+      border: 1px solid rgba(16, 185, 129, 0.15);
+      border-bottom-right-radius: 4px;
+    }
+
+    .chat-msg .sender {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--accent-light);
+      margin-bottom: 2px;
+    }
+
+    .chat-msg.outgoing .sender {
+      color: var(--success);
+    }
+
+    .chat-msg .time {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+      text-align: right;
+    }
+
+    .system-msg {
+      align-self: center;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      padding: 6px 14px;
+      background: rgba(255, 255, 255, 0.03);
+      border-radius: 20px;
+      animation: msgIn 0.3s ease;
+    }
+
+    .chat-input-area {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      gap: 10px;
+      min-width: 380px;
+    }
+
+    .chat-input-area input {
+      flex: 1;
+      padding: 11px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-primary);
+      font-family: 'Inter', sans-serif;
+      font-size: 0.85rem;
+      outline: none;
+      transition: border-color 0.2s ease;
+    }
+
+    .chat-input-area input:focus {
+      border-color: var(--accent);
+    }
+
+    .chat-input-area input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .send-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      border: none;
+      background: linear-gradient(135deg, var(--accent), #6d28d9);
+      color: white;
+      font-size: 1.1rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .send-btn:hover {
+      box-shadow: 0 4px 15px var(--accent-glow);
+      transform: translateY(-1px);
+    }
+
+    /* ── Notification dot ── */
+    .chat-notify {
+      display: none;
+      position: absolute;
+      top: -4px;
+      right: -4px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--danger);
+      border: 2px solid var(--bg-primary);
+      animation: pulse 1.5s ease infinite;
+    }
+
+    .chat-notify.show {
+      display: block;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.2); }
+    }
+
+    /* ── Toast ── */
+    .toast-container {
+      position: fixed;
+      top: 80px;
+      right: 20px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .toast {
+      padding: 12px 20px;
+      border-radius: 12px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
+      font-size: 0.85rem;
+      color: var(--text-primary);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      animation: toastIn 0.4s ease, toastOut 0.4s ease 2.6s forwards;
+      backdrop-filter: blur(20px);
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateX(40px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    @keyframes toastOut {
+      to { opacity: 0; transform: translateX(40px); }
+    }
+
+    /* ── Connecting overlay ── */
+    .connecting-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(10, 10, 15, 0.85);
+      backdrop-filter: blur(10px);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .connecting-overlay.show {
+      display: flex;
+    }
+
+    .spinner {
+      width: 48px;
+      height: 48px;
+      border: 3px solid var(--border-color);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .connecting-overlay p {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 768px) {
+      .chat-sidebar.open { width: 100%; position: absolute; right: 0; top: 0; bottom: 0; z-index: 50; }
+      .participant-tile { width: 140px; height: 140px; }
+      .avatar { width: 48px; height: 48px; font-size: 1.1rem; }
+      .join-card { padding: 32px 24px; margin: 16px; }
+    }
+
+    /* Hidden */
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="logo">
+        <div class="logo-icon">🎙️</div>
+        <h1>DndMedia</h1>
+      </div>
+      <div class="header-info">
+        <div class="room-badge" id="roomBadge">
+          <span>Room:</span>
+          <span class="room-code" id="roomCodeDisplay">—</span>
+          <button onclick="copyRoomCode()" style="background:none;border:none;cursor:pointer;font-size:0.9rem;" title="Copy room code">📋</button>
+        </div>
+        <span class="peer-id-badge" id="peerIdBadge"></span>
+      </div>
+    </header>
+
+    <!-- Join Screen -->
+    <div class="join-screen" id="joinScreen">
+      <div class="join-card">
+        <h2>Join a Room</h2>
+        <p class="subtitle">Create a new room or join an existing one to start talking</p>
+
+        <div class="form-group">
+          <label for="displayName">Your Name</label>
+          <input type="text" id="displayName" placeholder="Enter your display name" maxlength="24" autocomplete="off">
+        </div>
+
+        <div class="form-group">
+          <label for="roomIdInput">Room Code</label>
+          <input type="text" id="roomIdInput" placeholder="Enter room code to join" maxlength="20" autocomplete="off" style="text-transform: uppercase; letter-spacing: 2px; font-family: 'Courier New', monospace;">
+        </div>
+
+        <div class="btn-group">
+          <button class="btn btn-secondary" onclick="createRoom()">
+            ✨ Create Room
+          </button>
+          <button class="btn btn-primary" onclick="joinRoom()">
+            🚀 Join Room
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Room Screen -->
+    <div class="room-screen" id="roomScreen">
+      <div class="room-main">
+        <!-- Participants -->
+        <div class="participants-area" id="participantsArea">
+          <!-- Tiles injected here -->
+        </div>
+
+        <!-- Controls -->
+        <div class="controls-bar">
+          <button class="control-btn active" id="micBtn" onclick="toggleMic()" title="Toggle Microphone">
+            🎤
+          </button>
+          <div style="position:relative;">
+            <button class="control-btn" id="chatToggleBtn" onclick="toggleChat()" title="Toggle Chat">
+              💬
+            </button>
+            <div class="chat-notify" id="chatNotify"></div>
+          </div>
+          <button class="control-btn danger" onclick="leaveRoom()" title="Leave Room">
+            📞
+          </button>
+        </div>
+      </div>
+
+      <!-- Chat Sidebar -->
+      <div class="chat-sidebar" id="chatSidebar">
+        <div class="chat-header">
+          <h3>💬 Room Chat</h3>
+          <button class="chat-close" onclick="toggleChat()">✕</button>
+        </div>
+        <div class="chat-messages" id="chatMessages"></div>
+        <div class="chat-input-area">
+          <input type="text" id="chatInput" placeholder="Type a message..." maxlength="500" autocomplete="off">
+          <button class="send-btn" onclick="sendChat()">➤</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Connecting Overlay -->
+    <div class="connecting-overlay" id="connectingOverlay">
+      <div class="spinner"></div>
+      <p id="connectingText">Connecting...</p>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+  </div>
+
+  <script>
+    // ── State ──
+    let peer = null;
+    let myPeerId = null;
+    let myDisplayName = '';
+    let currentRoomId = '';
+    let localStream = null;
+    let isMuted = false;
+    let isChatOpen = false;
+    let isHost = false;
+
+    // Track all peers in the room: peerId -> { name, conn (data), call (media), stream }
+    const peers = {};
+
+    // ── PeerJS helpers ──
+    function makeRoomHostId(roomId) {
+      return `dndmedia-room-${roomId}-host`;
+    }
+
+    function makeRoomGuestId(roomId, uniqueId) {
+      return `dndmedia-room-${roomId}-guest-${uniqueId}`;
+    }
+
+    function generateId(length = 6) {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let result = '';
+      for (let i = 0; i < length; i++) {
+        result += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return result;
+    }
+
+    function generateRoomCode() {
+      return generateId(6);
+    }
+
+    // ── UI Helpers ──
+    function showToast(message) {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
+
+    function showOverlay(text) {
+      document.getElementById('connectingText').textContent = text;
+      document.getElementById('connectingOverlay').classList.add('show');
+    }
+
+    function hideOverlay() {
+      document.getElementById('connectingOverlay').classList.remove('show');
+    }
+
+    function getInitials(name) {
+      return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
+    }
+
+    function timeString() {
+      return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function copyRoomCode() {
+      navigator.clipboard.writeText(currentRoomId).then(() => {
+        showToast('Room code copied!');
+      });
+    }
+
+    // ── Render participants ──
+    function renderParticipants() {
+      const area = document.getElementById('participantsArea');
+      area.innerHTML = '';
+
+      // Me first
+      const myTile = createTile(myDisplayName, true, isMuted);
+      area.appendChild(myTile);
+
+      // Others
+      for (const [pid, info] of Object.entries(peers)) {
+        if (info.name) {
+          const tile = createTile(info.name, false, info.muted || false, pid);
+          area.appendChild(tile);
+        }
+      }
+    }
+
+    function createTile(name, isMe, muted, peerId) {
+      const tile = document.createElement('div');
+      tile.className = `participant-tile${muted ? ' muted' : ''}`;
+      if (peerId) tile.id = `tile-${peerId}`;
+      else tile.id = 'tile-me';
+
+      tile.innerHTML = `
+        <div class="avatar">${getInitials(name)}</div>
+        <div class="name">${name}</div>
+        ${isMe ? '<span class="you-badge">You</span>' : ''}
+        <span class="status-icon">${muted ? '🔇' : '🎤'}</span>
+      `;
+      return tile;
+    }
+
+    // ── Chat ──
+    function addSystemMessage(text) {
+      const container = document.getElementById('chatMessages');
+      const div = document.createElement('div');
+      div.className = 'system-msg';
+      div.textContent = text;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function addChatMessage(sender, text, isOutgoing) {
+      const container = document.getElementById('chatMessages');
+      const div = document.createElement('div');
+      div.className = `chat-msg ${isOutgoing ? 'outgoing' : 'incoming'}`;
+      div.innerHTML = `
+        <div class="sender">${sender}</div>
+        <div>${escapeHtml(text)}</div>
+        <div class="time">${timeString()}</div>
+      `;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+
+      // Show notification if chat is closed
+      if (!isChatOpen && !isOutgoing) {
+        document.getElementById('chatNotify').classList.add('show');
+      }
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    function sendChat() {
+      const input = document.getElementById('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+
+      addChatMessage(myDisplayName, text, true);
+
+      // Broadcast to all peers
+      for (const [pid, info] of Object.entries(peers)) {
+        if (info.conn && info.conn.open) {
+          info.conn.send({
+            type: 'chat',
+            sender: myDisplayName,
+            text: text
+          });
+        }
+      }
+    }
+
+    function toggleChat() {
+      isChatOpen = !isChatOpen;
+      document.getElementById('chatSidebar').classList.toggle('open', isChatOpen);
+      document.getElementById('chatToggleBtn').classList.toggle('active', isChatOpen);
+      if (isChatOpen) {
+        document.getElementById('chatNotify').classList.remove('show');
+        document.getElementById('chatInput').focus();
+      }
+    }
+
+    // ── Mic ──
+    function toggleMic() {
+      isMuted = !isMuted;
+      const btn = document.getElementById('micBtn');
+
+      if (localStream) {
+        localStream.getAudioTracks().forEach(track => {
+          track.enabled = !isMuted;
+        });
+      }
+
+      btn.classList.toggle('active', !isMuted);
+      btn.textContent = isMuted ? '🔇' : '🎤';
+
+      // Notify peers
+      for (const [pid, info] of Object.entries(peers)) {
+        if (info.conn && info.conn.open) {
+          info.conn.send({
+            type: 'mute-status',
+            muted: isMuted,
+            name: myDisplayName
+          });
+        }
+      }
+
+      renderParticipants();
+    }
+
+    // ── Room Logic ──
+    async function getAudioStream() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        return stream;
+      } catch (err) {
+        showToast('⚠️ Microphone access denied. You can still chat.');
+        console.error('Mic error:', err);
+        return null;
+      }
+    }
+
+    function initPeer(onReady) {
+      showOverlay('Connecting to signaling server...');
+      const uniqueId = generateId(8);
+      const idToRequest = isHost ? makeRoomHostId(currentRoomId) : makeRoomGuestId(currentRoomId, uniqueId);
+
+      peer = new Peer(idToRequest);
+
+      peer.on('open', (id) => {
+        myPeerId = id;
+        document.getElementById('peerIdBadge').textContent = isHost ? 'Role: Host' : `ID: ${uniqueId}`;
+        console.log('My peer ID:', id);
+        onReady();
+      });
+
+      peer.on('error', (err) => {
+        console.error('PeerJS error:', err);
+        if (err.type === 'unavailable-id') {
+          if (isHost) {
+            hideOverlay();
+            showToast('Room code already in use. Try again.');
+            peer.destroy();
+            return;
+          } else {
+            // Retry with a new ID
+            peer.destroy();
+            initPeer(onReady);
+            return;
+          }
+        }
+        hideOverlay();
+        showToast(`Connection error: ${err.type}`);
+      });
+
+      // Handle incoming data connections
+      peer.on('connection', (conn) => {
+        handleDataConnection(conn);
+      });
+
+      // Handle incoming calls
+      peer.on('call', (call) => {
+        handleIncomingCall(call);
+      });
+    }
+
+    function handleDataConnection(conn) {
+      const remotePeerId = conn.peer;
+
+      conn.on('open', () => {
+        // Send our info
+        conn.send({
+          type: 'introduce',
+          name: myDisplayName,
+          muted: isMuted
+        });
+
+        // Send list of known peers so new joiner can connect to them
+        const knownPeerIds = Object.keys(peers).filter(pid => pid !== remotePeerId);
+        if (knownPeerIds.length > 0) {
+          conn.send({
+            type: 'peer-list',
+            peerIds: knownPeerIds
+          });
+        }
+
+        if (!peers[remotePeerId]) {
+          peers[remotePeerId] = {};
+        }
+        peers[remotePeerId].conn = conn;
+      });
+
+      conn.on('data', (data) => {
+        handlePeerMessage(remotePeerId, data);
+      });
+
+      conn.on('close', () => {
+        handlePeerDisconnect(remotePeerId);
+      });
+
+      conn.on('error', (err) => {
+        console.error(`Data conn error with ${remotePeerId}:`, err);
+      });
+    }
+
+    function handleIncomingCall(call) {
+      const remotePeerId = call.peer;
+      console.log('Incoming call from:', remotePeerId);
+
+      // Answer with our stream
+      call.answer(localStream || new MediaStream());
+
+      call.on('stream', (remoteStream) => {
+        if (!peers[remotePeerId]) {
+          peers[remotePeerId] = {};
+        }
+        peers[remotePeerId].call = call;
+        peers[remotePeerId].stream = remoteStream;
+        playRemoteAudio(remotePeerId, remoteStream);
+      });
+
+      call.on('close', () => {
+        stopRemoteAudio(remotePeerId);
+      });
+
+      call.on('error', (err) => {
+        console.error(`Call error with ${remotePeerId}:`, err);
+      });
+    }
+
+    function handlePeerMessage(remotePeerId, data) {
+      if (!peers[remotePeerId]) {
+        peers[remotePeerId] = {};
+      }
+
+      switch (data.type) {
+        case 'introduce':
+          peers[remotePeerId].name = data.name;
+          peers[remotePeerId].muted = data.muted || false;
+          addSystemMessage(`${data.name} joined the room`);
+          showToast(`${data.name} joined`);
+          renderParticipants();
+          break;
+
+        case 'chat':
+          addChatMessage(data.sender, data.text, false);
+          break;
+
+        case 'mute-status':
+          peers[remotePeerId].muted = data.muted;
+          renderParticipants();
+          break;
+
+        case 'peer-list':
+          // Connect to other peers we don't know about
+          if (data.peerIds && Array.isArray(data.peerIds)) {
+            for (const pid of data.peerIds) {
+              if (!peers[pid] && pid !== myPeerId) {
+                connectToPeer(pid);
+              }
+            }
+          }
+          break;
+
+        case 'leave':
+          handlePeerDisconnect(remotePeerId);
+          break;
+      }
+    }
+
+    function handlePeerDisconnect(remotePeerId) {
+      const info = peers[remotePeerId];
+      if (info) {
+        const name = info.name || 'Someone';
+        addSystemMessage(`${name} left the room`);
+        showToast(`${name} left`);
+        stopRemoteAudio(remotePeerId);
+        if (info.conn) info.conn.close();
+        if (info.call) info.call.close();
+        delete peers[remotePeerId];
+        renderParticipants();
+      }
+    }
+
+    function connectToPeer(remotePeerId) {
+      if (peers[remotePeerId]?.conn) return;
+      console.log('Connecting to peer:', remotePeerId);
+
+      // Data connection
+      const conn = peer.connect(remotePeerId, { reliable: true });
+      if (!peers[remotePeerId]) {
+        peers[remotePeerId] = {};
+      }
+      peers[remotePeerId].conn = conn;
+
+      conn.on('open', () => {
+        conn.send({
+          type: 'introduce',
+          name: myDisplayName,
+          muted: isMuted
+        });
+      });
+
+      conn.on('data', (data) => {
+        handlePeerMessage(remotePeerId, data);
+      });
+
+      conn.on('close', () => {
+        handlePeerDisconnect(remotePeerId);
+      });
+
+      conn.on('error', (err) => {
+        console.error(`Data conn error with ${remotePeerId}:`, err);
+      });
+
+      // Voice call
+      if (localStream) {
+        const call = peer.call(remotePeerId, localStream);
+        peers[remotePeerId].call = call;
+
+        call.on('stream', (remoteStream) => {
+          peers[remotePeerId].stream = remoteStream;
+          playRemoteAudio(remotePeerId, remoteStream);
+        });
+
+        call.on('close', () => {
+          stopRemoteAudio(remotePeerId);
+        });
+
+        call.on('error', (err) => {
+          console.error(`Call error with ${remotePeerId}:`, err);
+        });
+      }
+    }
+
+    // ── Audio playback ──
+    function playRemoteAudio(peerId, stream) {
+      stopRemoteAudio(peerId); // Remove existing
+      const audio = document.createElement('audio');
+      audio.id = `audio-${peerId}`;
+      audio.srcObject = stream;
+      audio.autoplay = true;
+      audio.playsInline = true;
+      document.body.appendChild(audio);
+    }
+
+    function stopRemoteAudio(peerId) {
+      const existing = document.getElementById(`audio-${peerId}`);
+      if (existing) {
+        existing.srcObject = null;
+        existing.remove();
+      }
+    }
+
+    // ── Room entry points ──
+    async function createRoom() {
+      myDisplayName = document.getElementById('displayName').value.trim();
+      if (!myDisplayName) {
+        showToast('Please enter your name');
+        document.getElementById('displayName').focus();
+        return;
+      }
+
+      isHost = true;
+      currentRoomId = generateRoomCode();
+      document.getElementById('roomIdInput').value = currentRoomId;
+
+      await enterRoom();
+    }
+
+    async function joinRoom() {
+      myDisplayName = document.getElementById('displayName').value.trim();
+      if (!myDisplayName) {
+        showToast('Please enter your name');
+        document.getElementById('displayName').focus();
+        return;
+      }
+
+      currentRoomId = document.getElementById('roomIdInput').value.trim().toUpperCase();
+      if (!currentRoomId) {
+        showToast('Please enter a room code');
+        document.getElementById('roomIdInput').focus();
+        return;
+      }
+      
+      isHost = false;
+
+      await enterRoom();
+    }
+
+    async function enterRoom() {
+      showOverlay('Getting microphone access...');
+      localStream = await getAudioStream();
+
+      initPeer(async () => {
+        showOverlay('Joining room...');
+
+        // Update UI
+        document.getElementById('joinScreen').classList.add('hidden');
+        document.getElementById('roomScreen').classList.add('active');
+        document.getElementById('roomBadge').classList.add('visible');
+        document.getElementById('roomCodeDisplay').textContent = currentRoomId;
+
+        renderParticipants();
+        addSystemMessage(`Welcome to room ${currentRoomId}!`);
+        addSystemMessage('Share the room code with others to let them join.');
+
+        hideOverlay();
+        showToast(`Joined room ${currentRoomId}`);
+
+        if (!isHost) {
+          // If we are a guest, connect to the host to discover the room
+          console.log('Connecting to host to join room...');
+          connectToPeer(makeRoomHostId(currentRoomId));
+        }
+      });
+    }
+
+    function leaveRoom() {
+      // Notify all peers
+      for (const [pid, info] of Object.entries(peers)) {
+        if (info.conn && info.conn.open) {
+          info.conn.send({ type: 'leave' });
+          info.conn.close();
+        }
+        if (info.call) info.call.close();
+        stopRemoteAudio(pid);
+      }
+
+      // Cleanup
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+      }
+      if (peer) {
+        peer.destroy();
+        peer = null;
+      }
+
+      // Reset state
+      Object.keys(peers).forEach(k => delete peers[k]);
+      myPeerId = null;
+      isMuted = false;
+      isChatOpen = false;
+      currentRoomId = '';
+
+      // Reset UI
+      document.getElementById('roomScreen').classList.remove('active');
+      document.getElementById('joinScreen').classList.remove('hidden');
+      document.getElementById('roomBadge').classList.remove('visible');
+      document.getElementById('chatSidebar').classList.remove('open');
+      document.getElementById('chatMessages').innerHTML = '';
+      document.getElementById('micBtn').classList.add('active');
+      document.getElementById('micBtn').textContent = '🎤';
+      document.getElementById('chatToggleBtn').classList.remove('active');
+      document.getElementById('chatNotify').classList.remove('show');
+      document.getElementById('participantsArea').innerHTML = '';
+
+      showToast('Left the room');
+    }
+
+    // ── Enter key handlers ──
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('chatInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') sendChat();
+      });
+
+      document.getElementById('roomIdInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') joinRoom();
+      });
+
+      document.getElementById('displayName').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          document.getElementById('roomIdInput').focus();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

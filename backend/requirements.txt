@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+websockets
+deepface
+opencv-python-headless
+numpy
+tf-keras
